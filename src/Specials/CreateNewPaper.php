@@ -5,6 +5,7 @@ namespace DIQA\ChemExtension\Specials;
 use DIQA\ChemExtension\ParserFunctions\RenderLiterature;
 use DIQA\ChemExtension\Utils\ArrayTools;
 use Exception;
+use MediaWiki\Widget\TitlesMultiselectWidget;
 use OOUI\ButtonInputWidget;
 use OOUI\FieldLayout;
 use OOUI\FormLayout;
@@ -14,8 +15,9 @@ use OOUI\TextInputWidget;
 use OutputPage;
 use Philo\Blade\Blade;
 use SpecialPage;
+use Title;
 
-class CreateNewPaper extends SpecialPage
+class CreateNewPaper extends PageCreationSpecial
 {
 
     private $blade;
@@ -38,8 +40,6 @@ class CreateNewPaper extends SpecialPage
      */
     function execute($par)
     {
-        global $wgScriptPath;
-
         try {
 
             $output = $this->getOutput();
@@ -47,16 +47,22 @@ class CreateNewPaper extends SpecialPage
 
             global $wgRequest;
             $doi = $wgRequest->getText('doi', '');
+            $paperTitle = $wgRequest->getText('paper-title', '');
             if ($doi != '') {
                 try {
                     $data = RenderLiterature::resolveDOI($doi);
-                    $title = ArrayTools::getFirstIfArray($data->title);
-                    $title = str_replace(" ", '_', $title);
-                    header("Location: $wgScriptPath/index.php/$title?veaction=edit");
+                    $paperTitleObj = Title::newFromText(ArrayTools::getFirstIfArray($data->title));
+                    $topicSuper = $wgRequest->getText('topic-super', '');
+                    $this->createPageAndRedirect($paperTitleObj, $topicSuper);
                 } catch (Exception $e) {
                     $this->getOutput()->addHTML($e->getMessage());
                     return;
                 }
+            } else if ($paperTitle != '') {
+                $paperTitleObj =  Title::newFromText($paperTitle);
+                $topicSuper = $wgRequest->getText('topic-super', '');
+                $this->createPageAndRedirect($paperTitleObj, $topicSuper);
+                return;
             }
 
             OutputPage::setupOOUI();
@@ -78,25 +84,42 @@ class CreateNewPaper extends SpecialPage
     {
         global $wgScriptPath;
 
-        $text = <<<TEXT
-Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore 
-magna aliquyam erat, sed diam voluptua. At vero eos et accusam et justo duo dolores et ea rebum. Stet clita kasd gubergren, 
-no sea takimata sanctus est Lorem ipsum dolor sit amet. Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam 
-nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat, sed diam voluptua. At vero eos et accusam et  
-justo duo dolores et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est Lorem ipsum dolor sit amet. 
-TEXT;
-
-        $infoText = new Tag('p');
-        $infoText->appendContent(new HtmlSnippet($text));
-
         $createPaperButton = new ButtonInputWidget([
-            'classes' => ['chemext-createpaper-button'],
+            'classes' => ['chemext-button'],
             'id' => 'chemext-create-paper',
             'type' => 'submit',
             'label' => $this->msg('chemext-create-paper')->text(),
             'flags' => ['primary', 'progressive'],
             'infusable' => true
         ]);
+
+        $paperTitle = new FieldLayout(
+            new TextInputWidget([
+                'id' => 'chemext-topic-title',
+                'infusable' => true,
+                'name' => 'paper-title',
+                'placeholder' => $this->msg('paper-hint')
+            ]),
+            [
+                'align' => 'top',
+                'label' => $this->msg('paper-label')->text()
+            ]
+        );
+
+        $topicCategory = new FieldLayout(
+            new TitlesMultiselectWidget(['id' =>
+                'chemext-topic-super',
+                'infusable' => true,
+                'name' => 'topic-super',
+                'placeholder' => $this->msg('topic-super-hint')->plain(),
+                'classes' => ['chemtext-topic-input'],
+            ]),
+            [
+                'align' => 'top',
+                'label' => $this->msg('topic-super-label')->text()
+            ]
+        );
+
 
         $doiInput = new FieldLayout(
             new TextInputWidget(['id' => 'chemext-doi', 'name' => 'doi', 'placeholder' => $this->msg('doi-hint')]),
@@ -106,12 +129,13 @@ TEXT;
             ]
         );
 
-        $form = new FormLayout(['items' => [$infoText, $doiInput, $createPaperButton],
+        $helpSection = $this->getHelpSection('Help:Create_new_paper');
+
+        return new FormLayout(['items' => [$paperTitle, $topicCategory, $createPaperButton, $helpSection],
             'method' => 'post',
-            'action' => "$wgScriptPath/index.php/Special:CreateNewPaper",
+            'action' => "$wgScriptPath/index.php/Special:" . $this->getName(),
             'enctype' => 'multipart/form-data',
         ]);
-        return $form;
     }
 
 
